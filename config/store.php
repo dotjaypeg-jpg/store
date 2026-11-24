@@ -52,7 +52,14 @@ return [
     'navigation' => [
         'orders' => 'Store',
         'pricing' => 'Store',
+        'blanks' => 'Store',
         'stockists' => 'Portfolio',
+    ],
+
+    // Which package Filament resources to register. Set one false when the site
+    // ships its own richer version (e.g. johngodfrey keeps its own BlankResource).
+    'resources' => [
+        'blanks' => true,
     ],
 
     /*

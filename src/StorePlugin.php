@@ -2,6 +2,7 @@
 
 namespace Chargefield\Store;
 
+use Chargefield\Store\Filament\Resources\BlankResource;
 use Chargefield\Store\Filament\Resources\OrderResource;
 use Chargefield\Store\Filament\Resources\PricingRuleResource;
 use Chargefield\Store\Filament\Resources\StockistResource;
@@ -27,11 +28,20 @@ class StorePlugin implements Plugin
 
     public function register(Panel $panel): void
     {
-        $panel->resources([
+        $resources = [
             OrderResource::class,
             PricingRuleResource::class,
             StockistResource::class,
-        ]);
+        ];
+
+        // A site with its own richer blanks admin (e.g. johngodfrey's, with the
+        // size-guide paste field and catalogue sync actions) can keep it and skip
+        // the package's by setting store.resources.blanks to false.
+        if (config('store.resources.blanks', true)) {
+            $resources[] = BlankResource::class;
+        }
+
+        $panel->resources($resources);
     }
 
     public function boot(Panel $panel): void {}
