@@ -31,7 +31,6 @@ class StorePlugin implements Plugin
         $resources = [
             OrderResource::class,
             PricingRuleResource::class,
-            BlankResource::class,
             StockistResource::class,
         ];
 
