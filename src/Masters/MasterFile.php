@@ -51,7 +51,7 @@ class MasterFile extends Model
     public const ROLES = [
         'poster' => 'Poster (full artwork)',
         'apparel' => 'Apparel design',
-        'apparel_print' => 'Apparel print copy',
+        'apparel_print' => 'Apparel print file',
         'onesheet' => 'One-sheet',
         'teaser' => 'Teaser',
         'alt' => 'Alternate',
