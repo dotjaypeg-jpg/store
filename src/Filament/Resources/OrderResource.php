@@ -59,6 +59,8 @@ class OrderResource extends Resource
     {
         return $table
             ->defaultSort('created_at', 'desc')
+            // Eager-load fulfilments so the dispatch badge doesn't N+1 the list.
+            ->modifyQueryUsing(fn ($query) => $query->with('fulfillments'))
             ->columns([
                 Tables\Columns\TextColumn::make('order_number')
                     ->label('Order')
@@ -79,6 +81,11 @@ class OrderResource extends Resource
                         'refunded' => 'gray',
                         default => 'danger',
                     }),
+                Tables\Columns\TextColumn::make('dispatch')
+                    ->label('Fulfilment')
+                    ->badge()
+                    ->state(fn (Order $record) => $record->dispatchStateLabel())
+                    ->color(fn (Order $record) => $record->dispatchStateColor()),
                 Tables\Columns\TextColumn::make('total')
                     ->money(fn ($record) => $record->currency)
                     ->sortable(),
@@ -248,6 +255,11 @@ class OrderResource extends Resource
                     'refunded' => 'gray',
                     default => 'danger',
                 }),
+                TextEntry::make('dispatch')
+                    ->label('Fulfilment')
+                    ->badge()
+                    ->state(fn (Order $record) => $record->dispatchStateLabel())
+                    ->color(fn (Order $record) => $record->dispatchStateColor()),
                 TextEntry::make('placed_at')->label('Placed')->dateTime()->placeholder('—'),
                 TextEntry::make('created_at')->label('Recorded')->dateTime(),
                 TextEntry::make('email')->placeholder('—'),

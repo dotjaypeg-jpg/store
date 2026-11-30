@@ -96,6 +96,52 @@ class Order extends Model implements ReportsToStudio
     }
 
     /**
+     * One dispatch label + badge colour for the whole order, derived from its
+     * fulfilment rows. Reads the loaded `fulfillments` relation (eager-load it in
+     * admin lists to avoid N+1); an order with no rows has never been dispatched.
+     *
+     *  - no fulfilments        → Not dispatched (gray)
+     *  - any failed            → Failed (danger)
+     *  - any shipped           → Shipped (success)  [shipped_at set, or status 'shipped']
+     *  - any still draft       → Draft (warning)
+     *  - otherwise             → Submitted (info)
+     *
+     * @return array{label: string, color: string}
+     */
+    public function dispatchState(): array
+    {
+        $fulfillments = $this->fulfillments;
+
+        if ($fulfillments->isEmpty()) {
+            return ['label' => 'Not dispatched', 'color' => 'gray'];
+        }
+
+        if ($fulfillments->contains(fn ($f) => $f->status === 'failed')) {
+            return ['label' => 'Failed', 'color' => 'danger'];
+        }
+
+        if ($fulfillments->contains(fn ($f) => $f->shipped_at !== null || $f->status === 'shipped')) {
+            return ['label' => 'Shipped', 'color' => 'success'];
+        }
+
+        if ($fulfillments->contains(fn ($f) => $f->status === 'draft')) {
+            return ['label' => 'Draft', 'color' => 'warning'];
+        }
+
+        return ['label' => 'Submitted', 'color' => 'info'];
+    }
+
+    public function dispatchStateLabel(): string
+    {
+        return $this->dispatchState()['label'];
+    }
+
+    public function dispatchStateColor(): string
+    {
+        return $this->dispatchState()['color'];
+    }
+
+    /**
      * A genuinely live checkout (a `cs_live_` Stripe session), as opposed to a test
      * checkout. Imported history (e.g. Shopify) is neither.
      */
