@@ -59,6 +59,7 @@ class Order extends Model implements ReportsToStudio
         'tax_total' => 'decimal:2',
         'refunded_total' => 'decimal:2',
         'total' => 'decimal:2',
+        'fee_cents' => 'integer',
         'newsletter_opt_in' => 'boolean',
         'placed_at' => 'datetime',
         'review_request_sent_at' => 'datetime',
@@ -172,15 +173,46 @@ class Order extends Model implements ReportsToStudio
         $country = $address['address']['country'] ?? $address['country'] ?? null;
         $items = $this->items()->get();
         $units = (int) $items->sum('quantity');
+        $currency = strtoupper($this->currency ?: (string) config('store.currency', 'CAD'));
+
+        // Per-order cost for net-profit splits, in the order currency: the print /
+        // goods cost per line (the variant's `cost`) and the actual shipping label
+        // cost. A label in another currency is skipped rather than guessed; Studio
+        // FX-converts these like the amount.
+        $variantModel = Store::model('product_variant');
+        $variantCosts = $variantModel::query()
+            ->whereIn('id', $items->pluck('variant_id')->filter()->unique()->all())
+            ->pluck('cost', 'id');
+        $cogs = 0;
+        foreach ($items as $item) {
+            $cost = $item->variant_id !== null ? ($variantCosts[$item->variant_id] ?? null) : null;
+            if ($cost !== null) {
+                $cogs += (int) round((float) $cost * 100) * (int) $item->quantity;
+            }
+        }
+        $shippingCost = 0;
+        foreach ($this->fulfillments as $fulfillment) {
+            if ($fulfillment->label_cost === null) {
+                continue;
+            }
+            $labelCurrency = strtoupper((string) ($fulfillment->label_currency ?: $currency));
+            if ($labelCurrency === $currency) {
+                $shippingCost += (int) round((float) $fulfillment->label_cost * 100);
+            }
+        }
 
         return [
             'ref' => $this->order_number,
             'kind' => 'store',
             'status' => in_array($this->status, ['refunded', 'cancelled'], true) ? $this->status : 'paid',
             'occurred_on' => ($this->placed_at ?? $this->created_at ?? now())->toDateString(),
-            'currency' => strtoupper($this->currency ?: (string) config('store.currency', 'CAD')),
+            'currency' => $currency,
             'amount_cents' => $received,
             'tax_cents' => $taxKept,
+            'shipping_cost_cents' => $shippingCost,
+            'cogs_cents' => $cogs,
+            // Payment-processing fee, if the gateway recorded one (already in cents).
+            'fee_cents' => max(0, (int) $this->fee_cents),
             'country' => is_string($country) ? strtoupper($country) : null,
             'party' => null,
             'description' => $units > 0 ? $units.' item'.($units === 1 ? '' : 's') : null,
@@ -198,14 +230,26 @@ class Order extends Model implements ReportsToStudio
     /** @return array<int, string> */
     public function studioSaleWatched(): array
     {
-        return ['status', 'total', 'tax_total', 'refunded_total', 'placed_at', 'stripe_session_id'];
+        return ['status', 'total', 'tax_total', 'refunded_total', 'placed_at', 'stripe_session_id', 'fee_cents'];
     }
 
-    public function markPaid(?string $paymentIntent = null): void
+    public function markPaid(?string $paymentIntent = null, ?int $feeCents = null): void
     {
         $this->forceFill([
             'status' => 'paid',
             'stripe_payment_intent' => $paymentIntent ?? $this->stripe_payment_intent,
+            'fee_cents' => $feeCents ?? $this->fee_cents,
         ])->save();
+    }
+
+    /**
+     * Record the payment-processing fee (in cents, the charge currency) once the
+     * gateway reports it — often after the sale, e.g. from a Stripe balance
+     * transaction on a webhook. `fee_cents` is a watched field, so saving it
+     * re-reports the sale to Studio and the net-profit split picks up the fee.
+     */
+    public function recordProcessingFee(int $feeCents): void
+    {
+        $this->forceFill(['fee_cents' => max(0, $feeCents)])->save();
     }
 }
