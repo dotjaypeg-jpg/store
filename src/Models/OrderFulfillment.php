@@ -2,6 +2,8 @@
 
 namespace Chargefield\Store\Models;
 
+use Chargefield\Store\Sales\ReportSaleToStudio;
+use Chargefield\Store\Sales\StudioSales;
 use Chargefield\Store\Store;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -40,6 +42,28 @@ class OrderFulfillment extends Model
         'shipped_at' => 'datetime',
         'shipped_notified_at' => 'datetime',
     ];
+
+    /**
+     * Shipping cost (the label) lands here, after the order's sale was first
+     * reported. When it does, re-send the parent order so Studio's ledger picks
+     * up the shipping cost for net-profit settlement.
+     */
+    protected static function booted(): void
+    {
+        static::saved(function (self $fulfillment) {
+            if (! StudioSales::enabled() || ! $fulfillment->order_id) {
+                return;
+            }
+
+            $costChanged = $fulfillment->wasRecentlyCreated
+                ? filled($fulfillment->label_cost)
+                : $fulfillment->wasChanged('label_cost');
+
+            if ($costChanged) {
+                ReportSaleToStudio::dispatch(Store::model('order'), $fulfillment->order_id)->afterCommit();
+            }
+        });
+    }
 
     /** True once a bought shipping label has been stored for this fulfilment. */
     public function hasLabel(): bool
